@@ -42,6 +42,19 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def describe_error(e: BaseException) -> str:
+    # bleak's WinRT backend raises bare AssertionErrors whose str() is empty,
+    # so the type name is the only useful part of the message.
+    return f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+
+
+async def safe_disconnect(client: BleakClient) -> None:
+    try:
+        await client.disconnect()
+    except Exception:
+        pass
+
+
 def load_cached_address() -> str | None:
     if not SAVED_ADDR_FILE.exists():
         return None
@@ -213,15 +226,16 @@ class Session:
         # device rather than as an error. Say so instead.
         try:
             limit = self.client.mtu_size - 3
-        except (BleakError, NotImplementedError, AttributeError):
+        except (BleakError, NotImplementedError, AttributeError, AssertionError):
+            # WinRT asserts here once the GATT session is gone.
             limit = 0
         if limit and len(data) > limit:
             log(f"Payload {len(data)}B exceeds the {limit}B ATT write limit")
         try:
             await self.client.write_gatt_char(RX_CHAR_UUID, data, response=False)
             return True
-        except BleakError as e:
-            log(f"Write failed: {e}")
+        except Exception as e:
+            log(f"Write failed: {describe_error(e)}")
             return False
 
 
@@ -240,8 +254,11 @@ async def connect_and_run(
     client = BleakClient(address)
     try:
         await client.connect()
-    except (BleakError, asyncio.TimeoutError) as e:
-        log(f"Connection failed: {e}")
+    except Exception as e:
+        # Not just BleakError: right after boot WinRT service discovery fails
+        # with a bare AssertionError, which used to kill the daemon for good.
+        log(f"Connection failed: {describe_error(e)}")
+        await safe_disconnect(client)
         return False
 
     if not client.is_connected:
@@ -270,10 +287,7 @@ async def connect_and_run(
             except asyncio.TimeoutError:
                 pass
     finally:
-        try:
-            await client.disconnect()
-        except BleakError:
-            pass
+        await safe_disconnect(client)
 
     log("Device disconnected" if not stop_event.is_set() else "Stopping")
     return used_successfully
@@ -317,7 +331,14 @@ async def main(argv: list[str] | None = None) -> None:
                 backoff = min(backoff * 2, 60)
                 continue
 
-        ok = await connect_and_run(address, stop_event, providers)
+        # Safety net: on Windows nothing restarts a dead daemon (the logon task
+        # only runs a launcher that exits at once), so any error that escapes a
+        # BLE session is logged and handled like a failed connection.
+        try:
+            ok = await connect_and_run(address, stop_event, providers)
+        except Exception as e:
+            log(f"Unexpected error in BLE session: {describe_error(e)}")
+            ok = False
         if not ok:
             log("Invalidating cached address")
             SAVED_ADDR_FILE.unlink(missing_ok=True)

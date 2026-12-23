@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from claude_usage_daemon import dual_provider_payload  # noqa: E402
 from providers.codex import CodexProvider  # noqa: E402
 
 
@@ -56,8 +57,32 @@ def test_legacy_dual_windows(provider):
     assert usage.weekly_reset_min == 2880
 
 
+def test_credit_footer_payload_with_both_windows(provider):
+    """Keep the footer data in the BLE packet even with both limits active."""
+    usage = provider._usage_from_payload(
+        _payload(
+            {
+                "allowed": True,
+                "primary_window": {"used_percent": 32, "limit_window_seconds": 18000},
+                "secondary_window": {"used_percent": 5, "limit_window_seconds": 604800},
+            },
+            credits={
+                "has_credits": True,
+                "balance": "123.456",
+                "approx_local_messages": [100, 160],
+            },
+        )
+    )
+    packet = dual_provider_payload({"codex": usage})
+    codex = packet["x"]
+    assert (codex["sw"], codex["s"]) == (18000, 32)
+    assert (codex["ww"], codex["w"]) == (604800, 5)
+    assert (codex["cb"], codex["cm"], codex["ch"]) == ("123.46", 160, True)
+    assert "cb" not in packet["c"]
+
+
 def test_weekly_only_live_payload(provider):
-    """Current shape, captured live from a Plus account on 2026-07-27."""
+    """Weekly-only data captured from a Plus account on 2026-07-27."""
     usage = provider._usage_from_payload(
         _payload(
             {
@@ -88,7 +113,7 @@ def test_weekly_only_live_payload(provider):
     assert usage.session_window_s == 0
     assert usage.session_pct == 0
     assert usage.session_reset_min == 0
-    # Credits fill the freed slot on the device.
+    # The footer must distinguish a real zero balance from missing data.
     assert usage.credits_valid is True
     assert usage.credits_has is False
     assert usage.credits_balance == "0.00"

@@ -34,12 +34,14 @@ struct Layout {
     int16_t usage_top_y;
     int16_t usage_panel_h;
     int16_t usage_panel_gap;
+    int16_t usage_footer_h;
+    int16_t usage_column_w;
     int16_t usage_icon_size;
-    int16_t usage_label_y;   // caption: "5h", "Week", "Credits"
-    int16_t usage_value_y;   // big percentage / balance
+    int16_t usage_label_y;   // caption: "5h", "Week"
+    int16_t usage_value_y;   // big percentage
     int16_t usage_bar_y;
     int16_t usage_bar_h;
-    int16_t usage_reset_y;   // reset countdown / message estimate
+    int16_t usage_reset_y;   // reset countdown
     const lv_font_t* usage_name_font;
     const lv_font_t* usage_status_font;
     const lv_font_t* usage_pct_font;
@@ -66,19 +68,19 @@ static void compute_layout(const BoardCaps& c) {
     L.scr_h = c.height;
     L.margin = 20;
     L.title_y = 30;
+    L.usage_top_y = 20;
+    L.usage_panel_gap = 12;
 
     if (c.height >= 460) {
         // Large layout — tuned for 480x480 (AMOLED-2.16).
         L.content_y = 100;                // Bluetooth screen
-        L.usage_top_y = 20;
-        L.usage_panel_h = 212;            // (480 - 2*20 - 16) / 2
-        L.usage_panel_gap = 16;
+        L.usage_footer_h = 32;
         L.usage_icon_size = 40;
-        L.usage_label_y = 54;
-        L.usage_value_y = 78;
-        L.usage_bar_y = 128;
+        L.usage_label_y = 46;
+        L.usage_value_y = 70;
+        L.usage_bar_y = 120;
         L.usage_bar_h = 14;
-        L.usage_reset_y = 152;
+        L.usage_reset_y = 142;
         L.usage_name_font = &font_styrene_28;
         L.usage_status_font = &font_styrene_20;
         L.usage_pct_font = &font_styrene_48;
@@ -94,9 +96,7 @@ static void compute_layout(const BoardCaps& c) {
     } else {
         // Compact layout — tuned for 368x448 (AMOLED-1.8).
         L.content_y = 85;                 // Bluetooth screen
-        L.usage_top_y = 20;
-        L.usage_panel_h = 198;            // (448 - 2*20 - 12) / 2
-        L.usage_panel_gap = 12;
+        L.usage_footer_h = 28;
         L.usage_icon_size = 30;
         L.usage_label_y = 44;
         L.usage_value_y = 66;
@@ -118,6 +118,9 @@ static void compute_layout(const BoardCaps& c) {
     }
 
     L.content_w = L.scr_w - 2 * L.margin;
+    L.usage_column_w = (L.content_w - 32 - 14) / 2;  // 16px padding each side and a 14px gap
+    // Both limit rows have the same height. Only ChatGPT gets a footer.
+    L.usage_panel_h = (L.scr_h - 2 * L.usage_top_y - L.usage_panel_gap - L.usage_footer_h) / 2;
 }
 
 // Anthropic brand palette — design tokens live in theme.h
@@ -135,17 +138,18 @@ static void compute_layout(const BoardCaps& c) {
 // ---- Usage screen widgets ----
 static lv_obj_t* usage_dual_container;
 
-// One metric slot: a caption, a big value, an optional bar and a sub-line.
-// Which rate-limit window (or the credit balance) a slot shows is decided at
-// update time, not at construction — providers gain and lose windows.
+// One rate-limit window and its reset countdown.
 struct MetricWidgets {
     lv_obj_t* label;
     lv_obj_t* value;
     lv_obj_t* bar;
     lv_obj_t* sub;
-    int bar_y;  // the sub-line moves up to here while the bar is hidden
-    int sub_y;
-    int sub_x;
+};
+
+struct CreditFooter {
+    lv_obj_t* row;
+    lv_obj_t* balance;
+    lv_obj_t* estimate;
 };
 
 struct ProviderUsageWidgets {
@@ -155,6 +159,7 @@ struct ProviderUsageWidgets {
     lv_obj_t* status;
     MetricWidgets left;
     MetricWidgets right;
+    CreditFooter credits;
 };
 static ProviderUsageWidgets dual_widgets[USAGE_PROVIDER_COUNT];
 
@@ -327,10 +332,32 @@ static void make_dual_metric_column(lv_obj_t* panel, MetricWidgets* out,
     lv_obj_set_style_text_font(out->sub, L.usage_reset_font, 0);
     lv_obj_set_style_text_color(out->sub, COL_DIM, 0);
     lv_obj_set_pos(out->sub, x, L.usage_reset_y);
+}
 
-    out->bar_y = L.usage_bar_y;
-    out->sub_y = L.usage_reset_y;
-    out->sub_x = x;
+static void make_credit_footer(lv_obj_t* panel, CreditFooter* footer, int inner_w) {
+    footer->row = lv_obj_create(panel);
+    lv_obj_remove_style_all(footer->row);
+    lv_obj_set_size(footer->row, inner_w, L.usage_footer_h);
+    lv_obj_align(footer->row, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_set_style_border_side(footer->row, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(footer->row, 1, 0);
+    lv_obj_set_style_border_color(footer->row, COL_BAR_BG, 0);
+    lv_obj_clear_flag(footer->row, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* caption = lv_label_create(footer->row);
+    style_metric_label(caption, "Credits");
+    lv_obj_align(caption, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+
+    footer->balance = lv_label_create(footer->row);
+    lv_obj_set_style_text_font(footer->balance, L.usage_label_font, 0);
+    lv_obj_set_style_text_color(footer->balance, COL_TEXT, 0);
+    lv_obj_align_to(footer->balance, caption, LV_ALIGN_OUT_RIGHT_BOTTOM, 12, 0);
+
+    footer->estimate = lv_label_create(footer->row);
+    lv_obj_set_style_text_font(footer->estimate, L.usage_status_font, 0);
+    lv_obj_set_style_text_color(footer->estimate, COL_DIM, 0);
+    lv_obj_align(footer->estimate, LV_ALIGN_BOTTOM_RIGHT, 0, -2);
+    lv_obj_add_flag(footer->row, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void make_provider_usage_panel(lv_obj_t* parent, ProviderUsageWidgets* widgets,
@@ -355,12 +382,14 @@ static void make_provider_usage_panel(lv_obj_t* parent, ProviderUsageWidgets* wi
     lv_obj_align(widgets->status, LV_ALIGN_TOP_RIGHT, 0,
                  (L.usage_icon_size - lv_font_get_line_height(L.usage_status_font)) / 2);
 
-    const int gap = 14;
-    const int col_w = (inner_w - gap) / 2;
-    const int col2 = col_w + gap;
+    const int col_w = L.usage_column_w;
+    const int col2 = inner_w - col_w;
 
     make_dual_metric_column(widgets->panel, &widgets->left, 0, col_w);
     make_dual_metric_column(widgets->panel, &widgets->right, col2, col_w);
+    if (provider == USAGE_PROVIDER_CODEX) {
+        make_credit_footer(widgets->panel, &widgets->credits, inner_w);
+    }
 }
 
 static lv_obj_t* make_usage_root(lv_obj_t* scr) {
@@ -386,7 +415,7 @@ static void init_usage_screen(lv_obj_t* scr) {
     make_provider_usage_panel(usage_dual_container, &dual_widgets[USAGE_PROVIDER_CODEX],
                               USAGE_PROVIDER_CODEX,
                               L.usage_top_y + L.usage_panel_h + L.usage_panel_gap,
-                              L.usage_panel_h, "ChatGPT");
+                              L.usage_panel_h + L.usage_footer_h, "ChatGPT");
 }
 
 // ======== Bluetooth Screen ========
@@ -506,18 +535,18 @@ static void format_window_name(int window_s, char* buf, size_t len) {
     else                            snprintf(buf, len, "%dm", window_s / 60);
 }
 
-static void show_metric_bar(MetricWidgets* m, bool visible) {
-    if (visible) lv_obj_clear_flag(m->bar, LV_OBJ_FLAG_HIDDEN);
-    else         lv_obj_add_flag(m->bar, LV_OBJ_FLAG_HIDDEN);
-    // Without a bar the sub-line would sit below a hole, so close the gap.
-    lv_obj_set_pos(m->sub, m->sub_x, visible ? m->sub_y : m->bar_y);
+static void set_single_window(ProviderUsageWidgets* dual, bool single) {
+    lv_obj_set_width(dual->left.bar, single ? lv_pct(100) : L.usage_column_w);
+    lv_obj_set_flag(dual->right.label, LV_OBJ_FLAG_HIDDEN, single);
+    lv_obj_set_flag(dual->right.value, LV_OBJ_FLAG_HIDDEN, single);
+    lv_obj_set_flag(dual->right.bar, LV_OBJ_FLAG_HIDDEN, single);
+    lv_obj_set_flag(dual->right.sub, LV_OBJ_FLAG_HIDDEN, single);
 }
 
 static void clear_metric(MetricWidgets* m) {
     lv_label_set_text(m->label, "--");
     lv_label_set_text(m->value, "--%");
     lv_label_set_text(m->sub, "--");
-    show_metric_bar(m, true);
     set_usage_bar(m->bar, 0, COL_DIM);
 }
 
@@ -531,46 +560,43 @@ static void set_metric_window(MetricWidgets* m, int window_s, float pct,
     const int rounded = (int)(pct + 0.5f);
     lv_label_set_text(m->label, name);
     lv_label_set_text_fmt(m->value, "%d%%", rounded);
-    show_metric_bar(m, true);
     set_usage_bar(m->bar, rounded, pct_color(pct));
     lv_label_set_text(m->sub, reset);
 }
 
-// Prepaid credits have no ceiling, so this slot shows a balance and no bar.
-static void set_metric_credits(MetricWidgets* m, const ProviderUsageData* usage) {
-    lv_label_set_text(m->label, "Credits");
-    // The daemon already rounds to two decimals; cut here too so an older
-    // daemon can't push a long balance into the neighbouring column.
+static void update_credit_footer(CreditFooter* footer, const ProviderUsageData* usage) {
+    if (!footer->row) return;
+    if (!usage->valid || !usage->ok || !usage->credits_valid || !usage->credits_balance[0]) {
+        lv_obj_add_flag(footer->row, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+
+    // Older daemons may still send more than two decimal places.
     char balance[sizeof(usage->credits_balance)];
-    snprintf(balance, sizeof(balance), "%s",
-             usage->credits_balance[0] ? usage->credits_balance : "0");
+    snprintf(balance, sizeof(balance), "%s", usage->credits_balance);
     char* dot = strchr(balance, '.');
     if (dot && strlen(dot) > 3) dot[3] = '\0';
-    lv_label_set_text(m->value, balance);
-    show_metric_bar(m, false);
-    if (usage->credits_has) lv_label_set_text_fmt(m->sub, "~%d msg", usage->credits_msgs);
-    else                    lv_label_set_text(m->sub, "none");
-}
+    lv_label_set_text(footer->balance, balance);
+    lv_obj_clear_flag(footer->row, LV_OBJ_FLAG_HIDDEN);
 
-// Fill a provider's two slots. The weekly window always has one; the other slot
-// holds the short window while the provider has one and falls back to credits
-// when it doesn't — ChatGPT lost its 5h window in July 2026.
-static void update_metric_slots(MetricWidgets* spare, MetricWidgets* weekly,
-                                const ProviderUsageData* usage) {
-    if (usage->session_window_s > 0) {
-        set_metric_window(spare, usage->session_window_s, usage->session_pct,
-                          usage->session_reset_mins);
-    } else if (usage->credits_valid) {
-        set_metric_credits(spare, usage);
-    } else {
-        clear_metric(spare);
+    // Keep the balance readable even with a long estimate on a compact board.
+    bool show_estimate = usage->credits_has && usage->credits_msgs > 0;
+    if (show_estimate) {
+        lv_label_set_text_fmt(footer->estimate, "~%d msg", usage->credits_msgs);
+        lv_obj_clear_flag(footer->estimate, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(footer->row);
+        show_estimate = lv_obj_get_x(footer->balance) + lv_obj_get_width(footer->balance) + 12
+                        <= lv_obj_get_x(footer->estimate);
     }
-    set_metric_window(weekly, usage->weekly_window_s, usage->weekly_pct,
-                      usage->weekly_reset_mins);
+    lv_obj_set_flag(footer->estimate, LV_OBJ_FLAG_HIDDEN, !show_estimate);
 }
 
 static void update_provider_usage_widgets(ProviderUsageWidgets* dual,
                                           const ProviderUsageData* usage) {
+    update_credit_footer(&dual->credits, usage);
+    const bool session = usage->valid && usage->session_window_s > 0;
+    const bool weekly = usage->valid && usage->weekly_window_s > 0;
+    set_single_window(dual, session != weekly);
     if (!usage->valid) {
         lv_label_set_text(dual->status, "waiting");
         lv_obj_set_style_text_color(dual->status, COL_DIM, 0);
@@ -579,8 +605,18 @@ static void update_provider_usage_widgets(ProviderUsageWidgets* dual,
         return;
     }
 
-    // The spare slot keeps the left column so both providers line up.
-    update_metric_slots(&dual->left, &dual->right, usage);
+    if (session) {
+        set_metric_window(&dual->left, usage->session_window_s, usage->session_pct,
+                          usage->session_reset_mins);
+    }
+    if (weekly) {
+        set_metric_window(session ? &dual->right : &dual->left, usage->weekly_window_s,
+                          usage->weekly_pct, usage->weekly_reset_mins);
+    }
+    if (!session && !weekly) {
+        clear_metric(&dual->left);
+        clear_metric(&dual->right);
+    }
     lv_label_set_text(dual->status, usage->ok ? usage->status : "error");
     lv_obj_set_style_text_color(dual->status, usage->ok ? COL_GREEN : COL_RED, 0);
 }

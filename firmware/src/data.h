@@ -17,13 +17,11 @@ struct ProviderUsageData {
     bool valid;              // false until this provider has data
 
     // Window lengths in seconds, 0 when the provider has no such window.
-    // ChatGPT lost its 5h window in July 2026 and reports weekly only, so a
-    // missing window must not read as "0% used".
+    // A missing window is distinct from an available window at 0% used.
     int session_window_s;
     int weekly_window_s;
 
-    // Prepaid credits (ChatGPT only). Shown in the slot the 5h window vacated;
-    // if a session window ever comes back it takes that slot and credits drop.
+    // Prepaid credits for the ChatGPT footer, independent of the windows.
     bool credits_valid;
     bool credits_has;
     char credits_balance[12];

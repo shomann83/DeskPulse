@@ -27,9 +27,8 @@ USAGE_URLS = (
 )
 
 # Windows are classified by their advertised length, not by their position in
-# the response. OpenAI removed the 5h session window in July 2026: primary_window
-# now carries the weekly limit and secondary_window is null. Sorting by length
-# survives that reshuffle and any future one.
+# the response. On weekly-only accounts primary_window carries the weekly
+# limit and secondary_window is null.
 SESSION_WINDOW_MAX_S = 86400  # anything up to a day counts as a session window
 KNOWN_WINDOW_SECONDS = (5 * 3600, 7 * 86400)
 WINDOW_TOLERANCE = 0.1  # ±10% around a known length still counts as familiar
@@ -449,11 +448,7 @@ class CodexProvider:
 
     @staticmethod
     def _format_balance(raw: object) -> str:
-        """Render the credit balance with two decimals.
-
-        The API sends the balance unrounded (e.g. "12.345678"); at the device's
-        48 px font that runs into the neighbouring column.
-        """
+        """Round the raw balance to two decimals for the credit footer."""
         if isinstance(raw, bool) or raw is None:
             return ""
         try:
@@ -465,8 +460,7 @@ class CodexProvider:
     def _credits_from_payload(credits: object) -> dict[str, Any]:
         """Flatten the prepaid-credit block into Usage kwargs.
 
-        The device shows this in the slot the 5h window used to occupy, so an
-        absent or unparseable block must stay invalid rather than read as zero.
+        The footer can show the balance with any combination of usage windows.
         """
         if not isinstance(credits, dict):
             return {}

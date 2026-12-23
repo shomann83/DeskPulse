@@ -21,8 +21,7 @@ class Usage:
     status: str
     ok: bool
     # Length of each rate-limit window in seconds; 0 means the provider does not
-    # expose that window at all. Distinguishes "window absent" from "0% used" —
-    # ChatGPT dropped its 5h window in July 2026 and now reports weekly only.
+    # expose that window at all. An available window can still be at 0% used.
     session_window_s: int = 0
     weekly_window_s: int = 0
     # Prepaid credit balance. Only ChatGPT reports this; credits_valid stays

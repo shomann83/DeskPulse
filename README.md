@@ -1,8 +1,8 @@
 # DeskPulse
 
 ESP32 desk-side usage monitor for Claude Code and ChatGPT / Codex. A small
-Waveshare AMOLED board sits on your desk and shows how much of your rate limits
-you have left, updated live over Bluetooth from a background daemon on your
+Waveshare AMOLED board sits on your desk and shows how much of each limit
+you have used, updated live over Bluetooth from a background daemon on your
 computer.
 
 This is a **personal fork** focused on **Windows support**. It is maintained as
@@ -17,13 +17,11 @@ license and third-party asset notes.
 
 - **Windows support** — a hidden background daemon plus a logon autostart task,
   so the device stays live without keeping a terminal open.
-- **Length-based rate-limit windows** — usage windows are matched by their
-  advertised `limit_window_seconds` instead of the position they arrive in, so
-  a provider adding or dropping a window relabels the device instead of
-  mislabelling it. OpenAI removed the 5h window in July 2026; ChatGPT now
-  reports a weekly limit only, and the freed slot shows the credit balance.
-- **Screen auto-cycle** — screens rotate on a timer so the device is glanceable
-  without touching it.
+- **Length-based rate-limit windows** — the display labels each window by
+  its duration. A single available window uses the full width of the panel.
+- **One usage screen** — Claude and ChatGPT stay visible together. The ChatGPT
+  footer shows the credit balance below the reset times, with an approximate
+  message count when available and space permits.
 - **Provider-accurate icons** — the ChatGPT screen uses the OpenAI mark and is
   labelled "ChatGPT"; the Claude screens use the Claude logo.
 
@@ -228,16 +226,16 @@ In `both` mode a healthy daemon payload looks like this:
 ```json
 {"p":"both",
  "c":{"s":58,"sr":244,"w":19,"wr":7764,"st":"allowed","ok":true,"sw":18000,"ww":604800},
- "x":{"s":0,"sr":0,"w":4,"wr":9923,"st":"allowed","ok":true,"sw":0,"ww":604800,
-      "ch":false,"cb":"0","cm":0}}
+ "x":{"s":32,"sr":180,"w":5,"wr":9923,"st":"allowed","ok":true,"sw":18000,"ww":604800,
+      "ch":true,"cb":"123.46","cm":160}}
 ```
 
 Per provider: `s`/`sr` short window percentage and minutes to reset, `w`/`wr` the
 same for the weekly window, `st` status, `ok` parse success. `sw`/`ww` give each
-window's length in seconds — **`0` means the provider has no such window**, which
-is what tells the firmware to show credits instead of a phantom `0%`. ChatGPT
-additionally reports `ch` (has credits), `cb` (balance) and `cm` (approximate
-messages left).
+window's length in seconds. A length of `0` means the window is absent.
+ChatGPT additionally reports `ch` (has credits), `cb` (balance) and `cm`
+(approximate messages left). A balance of `"0.00"` is displayed. An absent
+or empty balance hides the footer.
 
 Payloads go out as BLE writes without response, so they must stay under the
 negotiated ATT limit (252 bytes at NimBLE's default MTU of 255). The daemon logs
@@ -245,24 +243,14 @@ a warning if a payload would exceed it rather than letting it be cut silently.
 
 ## Screen controls
 
-Main screen cycle:
-
-```text
-Usage → Claude → ChatGPT → Bluetooth → Usage
-```
-
-Screens also rotate automatically on a timer (auto-cycle); a button press
-pauses the rotation for one round.
-
-Buttons:
+The device stays on the usage screen. The serial commands `splash` and
+`bluetooth` open the other screens. Tap either to return to usage.
 
 | Button | Function |
 | ------ | -------- |
 | Left | Hold to send Space |
-| Middle / PWR | Cycle screens; on splash, cycle animations |
+| Middle / PWR | Wake display |
 | Right | Press to send Shift+Tab |
-
-Tap the screen to toggle between splash and the last non-splash screen.
 
 ## Development references
 

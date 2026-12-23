@@ -143,10 +143,10 @@ window in July 2026, `primary_window` started carrying the weekly limit, and the
 device showed a weekly percentage under a "5h" label with a 166 h reset for weeks
 without a single log line. `daemon/tests/test_codex_windows.py` pins the behaviour.
 
-UI consequence: `ui.cpp::update_metric_slots()` gives the spare slot to the short
-window when one exists and to the credit balance when it doesn't — so if OpenAI
-reinstates a 5h window, it reclaims the slot and credits disappear automatically.
-Slot captions come from `format_window_name()`, derived from the window length.
+In `ui.cpp`, `update_provider_usage_widgets()` shows both windows side by side
+or one window at full width. `format_window_name()` derives captions from the
+window length. `update_credit_footer()` shows the ChatGPT balance below the
+reset times independently of window count. The message estimate is optional.
 
 ## Daemon / host side
 
